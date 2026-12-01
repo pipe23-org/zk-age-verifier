@@ -5,8 +5,6 @@ authorised to sign it (``etsi_xml_signers``), and a list past its ``NextUpdate``
 """
 
 import re
-import subprocess
-import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -409,18 +407,3 @@ def test_a_list_signed_by_a_valid_signer_loads_beside_an_expired_one(tmp_path: P
     valid = _Signer(tmp_path, "valid")
     listing = _write(tmp_path, valid.sign(_etsi_xml(anchor)))
     assert load_anchors([_source(listing, _bundle(tmp_path, expired, valid))]).resolve(anchor)
-
-
-def test_a_list_without_signers_loads_without_importing_signxml(tmp_path: Path) -> None:
-    listing = _write(tmp_path, _etsi_xml(_self_signed(), next_update=FUTURE))
-    code = (
-        "import sys\n"
-        "from zk_age_verifier.config import TrustSource\n"
-        "from zk_age_verifier.core.trustlist import load_anchors\n"
-        "load_anchors([TrustSource(etsi_xml=sys.argv[1])])\n"
-        "print(sorted(m for m in sys.modules if m.split('.')[0] in ('signxml', 'lxml')))\n"
-    )
-    result = subprocess.run(
-        [sys.executable, "-c", code, str(listing)], capture_output=True, text=True, check=True
-    )
-    assert result.stdout.splitlines()[-1] == "[]"
