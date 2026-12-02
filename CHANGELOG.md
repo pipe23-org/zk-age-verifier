@@ -6,15 +6,17 @@
 - **BACKWARDS INCOMPATIBLE:** An `etsi_xml` trust source at an `https` URL now fails startup on a redirect response, naming the configured address and the redirect target, where the redirect was followed (#97).
 - **BACKWARDS INCOMPATIBLE:** A trust anchor outside its own validity period no longer vouches for the certificates it issued, where only the presented certificate's dates were checked (#92).
 - **BACKWARDS INCOMPATIBLE:** An `etsi_xml` trust source now takes anchors only from services of type `http://trust.tech.ec.europa.eu/lists/age-verification/service-type/paa`, where it took them from services of every type (#88).
+- **BACKWARDS INCOMPATIBLE:** A presentation whose `DeviceNameSpacesBytes` is not the empty map now fails with `engine-error` on the google-cpp and lf-rust backends, where those backends ignored the value (#100).
 - An `https` trust list is now fetched with a 30-second timeout on connecting and on each read of the response, where the fetch had no timeout. A server that keeps sending within that timeout is not cut off (#98).
 - An `https` trust list larger than 16 MiB is now refused at startup, where it was read whole (#98).
 - An `https` trust list that cannot be fetched now fails startup with a `ConfigError` naming the location, where the network error was raised unchanged (#98).
+- Bumped pylongfellow from 0.8.0 to 0.9.0 (#100).
 - Added `etsi_xml_signers` to an `etsi_xml` trust source, a PEM file or a directory of `*.pem` files holding the certificates authorised to sign the list. An empty value fails startup (#94, #97).
 - With `etsi_xml_signers` set, an `etsi_xml` list now loads only when its XML signature verifies against one of those certificates, where the signature was not checked. A failed check names each of those certificates that is outside its validity period (#94, #97).
 - With `etsi_xml_signers` set, anchors are now read only from the signed content of the list, where they were read from the whole file (#94).
 - An `etsi_xml` list without `etsi_xml_signers` now logs an `etsi_xml_signature_not_checked` warning at startup (#94).
 - An `etsi_xml` list without a `NextUpdate` now logs an `etsi_xml_no_next_update` warning at startup (#94).
-- Added the dependency `signxml>=5.3` (#94, #97).
+- Added the dependency `signxml~=5.3` (#94, #97, #100).
 - The `etsi_service_skipped` log line now includes the service type (#88).
 - An `etsi_xml` trust source now takes as anchors only the certificates in the `ServiceDigitalIdentity` of services with status `granted`, `recognisedatnationallevel` or `recognized`, where it took every certificate in the file (#78).
 

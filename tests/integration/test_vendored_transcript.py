@@ -35,5 +35,11 @@ def test_vendored_bytes_prove_and_verify() -> None:
     )
 
     held.longfellow.verify(
-        cred.issuer_public_key, transcript, requested, timestamp, proof, cred.doc_type
+        cred.issuer_public_key,
+        transcript,
+        requested,
+        timestamp,
+        proof,
+        cred.doc_type,
+        device_namespaces=b"\xa0",
     )
