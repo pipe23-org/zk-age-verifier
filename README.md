@@ -60,7 +60,7 @@ POST /sessions/{session_id}/presentation
 {"state": "failed", "reason": "decrypt-failed"}
 ```
 
-`GET /health` returns `{"status": "ok", "zk_age_verifier": "0.5.0", "pylongfellow": "0.8.0",
+`GET /health` returns `{"status": "ok", "zk_age_verifier": "0.6.0", "pylongfellow": "0.9.0",
 "engine": "google-cpp", "ref": null}` while the process is up.
 
 `GET /debug/transcript/{session_id}` returns the transcript inputs stored for a session — the
