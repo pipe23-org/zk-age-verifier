@@ -87,6 +87,7 @@ def test_google_cpp_verifies(specimen: Specimen) -> None:
         specimen.timestamp,
         specimen.proof,
         DOC_TYPE,
+        device_namespaces=b"\xa0",
     )
 
 
