@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 - 2026-12-03
 
 - **BACKWARDS INCOMPATIBLE:** An `etsi_xml` list whose `NextUpdate` has passed is now refused when the service starts, where the `NextUpdate` was not read (#94).
 - **BACKWARDS INCOMPATIBLE:** An `etsi_xml` trust source at an `https` URL now fails startup on a redirect response, naming the configured address and the redirect target, where the redirect was followed (#97).
