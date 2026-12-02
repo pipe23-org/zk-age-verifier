@@ -16,7 +16,7 @@
 - With `etsi_xml_signers` set, anchors are now read only from the signed content of the list, where they were read from the whole file (#94).
 - An `etsi_xml` list without `etsi_xml_signers` now logs an `etsi_xml_signature_not_checked` warning at startup (#94).
 - An `etsi_xml` list without a `NextUpdate` now logs an `etsi_xml_no_next_update` warning at startup (#94).
-- Added the dependency `signxml>=5.3` (#94, #97).
+- Added the dependency `signxml~=5.3` (#94, #97, #100).
 - The `etsi_service_skipped` log line now includes the service type (#88).
 - An `etsi_xml` trust source now takes as anchors only the certificates in the `ServiceDigitalIdentity` of services with status `granted`, `recognisedatnationallevel` or `recognized`, where it took every certificate in the file (#78).
 
