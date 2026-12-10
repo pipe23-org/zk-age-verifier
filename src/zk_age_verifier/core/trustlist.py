@@ -28,6 +28,7 @@ from cryptography import x509
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import Encoding
 
 from zk_age_verifier.config import ConfigError, TrustSource
 
@@ -104,6 +105,88 @@ class AnchorSet:
         return False
 
 
+def explain_certificate(anchors: AnchorSet, cert: x509.Certificate) -> tuple[bool, list[str]]:
+    """Describe, check by check, whether a presented certificate would be trusted.
+
+    For diagnosis (``--check-cert``): every check ``AnchorSet.resolve`` makes is
+    reported, not only the first that fails. The verdict is ``resolve``'s own.
+
+    Args:
+        anchors: The configured anchors.
+        cert: The certificate to examine, as a wallet would present it.
+
+    Returns:
+        Whether ``resolve`` accepts it, and the report, one line per check.
+    """
+    now = datetime.now(UTC)
+    fingerprint = cert.fingerprint(hashes.SHA256())
+    public_key = cert.public_key()
+    p256 = isinstance(public_key, ec.EllipticCurvePublicKey) and isinstance(
+        public_key.curve, ec.SECP256R1
+    )
+    in_window = cert.not_valid_before_utc <= now <= cert.not_valid_after_utc
+    is_anchor = any(
+        fingerprint == anchor.fingerprint(hashes.SHA256()) for anchor in anchors.anchors
+    )
+    lines = [
+        f"certificate: {cert.subject.rfc4514_string()}",
+        f"issuer:      {cert.issuer.rfc4514_string()}",
+        f"sha256:      {fingerprint.hex()}",
+        f"valid {cert.not_valid_before_utc:%Y-%m-%d} to {cert.not_valid_after_utc:%Y-%m-%d}: "
+        + ("ok, valid now" if in_window else "NO, not valid today"),
+        "keyUsage digitalSignature: "
+        + ("yes" if _key_usage_permits(cert, "digital_signature") else "NO"),
+        "public key is P-256: " + ("yes" if p256 else "NO"),
+        "is itself a configured anchor: " + ("yes" if is_anchor else "no"),
+        f"configured anchors ({len(anchors.anchors)}):",
+    ]
+    for anchor in anchors.anchors:
+        try:
+            cert.verify_directly_issued_by(anchor)
+            verdict = "signed this certificate"
+        except (ValueError, TypeError, InvalidSignature) as exc:
+            verdict = f"did not sign it ({str(exc) or type(exc).__name__})"
+        can_sign = _key_usage_permits(anchor, "key_cert_sign")
+        current = anchor.not_valid_before_utc <= now <= anchor.not_valid_after_utc
+        lines.append(
+            f"  - {anchor.subject.rfc4514_string()}: {verdict}; "
+            + ("may sign certificates" if can_sign else "keyCertSign NOT asserted")
+            + ("" if current else "; NOT valid today")
+        )
+    accepted = anchors._accepts(cert) and p256
+    lines.append("verdict: " + ("TRUSTED" if accepted else "NOT TRUSTED"))
+    return accepted, lines
+
+
+def read_certificate(path: str) -> x509.Certificate:
+    """Read one certificate from a PEM, DER or base64-DER file.
+
+    A PEM bundle yields its first certificate. Base64-DER is the ``der_base64``
+    value of an ``untrusted_issuer`` log line, saved to a file.
+
+    Raises:
+        ConfigError: The file cannot be read or holds no certificate.
+    """
+    try:
+        data = Path(path).read_bytes()
+    except OSError as exc:
+        raise ConfigError(f"cannot read certificate file {path}: {exc}") from exc
+    try:
+        return x509.load_pem_x509_certificates(data)[0]
+    except ValueError:
+        pass
+    try:
+        return x509.load_der_x509_certificate(data)
+    except ValueError:
+        pass
+    try:
+        return x509.load_der_x509_certificate(
+            base64.b64decode(b"".join(data.split()), validate=True)
+        )
+    except ValueError as exc:
+        raise ConfigError(f"{path} holds no PEM, DER or base64-DER certificate") from exc
+
+
 def _log_untrusted(cert: x509.Certificate, reason: str) -> None:
     """Log which certificate was refused, so an operator can tell why.
 
@@ -120,6 +203,7 @@ def _log_untrusted(cert: x509.Certificate, reason: str) -> None:
         sha256=cert.fingerprint(hashes.SHA256()).hex(),
         not_before=cert.not_valid_before_utc.isoformat(),
         not_after=cert.not_valid_after_utc.isoformat(),
+        der_base64=base64.b64encode(cert.public_bytes(Encoding.DER)).decode("ascii"),
     )
 
 

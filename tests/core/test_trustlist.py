@@ -1,5 +1,6 @@
 import base64
 import re
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, tzinfo
 from http.client import HTTPMessage
 from pathlib import Path
@@ -16,7 +17,13 @@ from structlog.testing import capture_logs
 
 from zk_age_verifier.config import ConfigError, TrustSource
 from zk_age_verifier.core import trustlist
-from zk_age_verifier.core.trustlist import AnchorSet, UntrustedIssuer, load_anchors
+from zk_age_verifier.core.trustlist import (
+    AnchorSet,
+    UntrustedIssuer,
+    explain_certificate,
+    load_anchors,
+    read_certificate,
+)
 
 # The test CA and the upstream test-issuer key its vendored leaf certifies.
 TEST_ANCHOR_PEM = Path(__file__).parents[1] / "integration" / "credentials" / "test-anchor.pem"
@@ -165,6 +172,117 @@ def test_untrusted_issuer_logs_presented_certificate_at_debug() -> None:
     assert event["log_level"] == "debug"
     assert event["subject"] == "CN=stranger"
     assert event["sha256"] == stranger.fingerprint(hashes.SHA256()).hex()
+    assert x509.load_der_x509_certificate(base64.b64decode(event["der_base64"])) == stranger
+
+
+def _explained(anchor: x509.Certificate, cert: x509.Certificate) -> tuple[bool, str]:
+    accepted, lines = explain_certificate(AnchorSet((anchor,)), cert)
+    return accepted, "\n".join(lines)
+
+
+def _resolves(anchor: x509.Certificate, cert: x509.Certificate) -> bool:
+    try:
+        AnchorSet((anchor,)).resolve(cert)
+    except UntrustedIssuer:
+        return False
+    return True
+
+
+def test_explain_trusts_a_leaf_its_anchor_signed() -> None:
+    ca_key = ec.generate_private_key(ec.SECP256R1())
+    ca = _cert(ca_key, "CA", "CA", ca_key, ca=True)
+    ds = _cert(ec.generate_private_key(ec.SECP256R1()), "DS", "CA", ca_key)
+    accepted, text = _explained(ca, ds)
+    assert accepted and _resolves(ca, ds)
+    assert "CN=CA: signed this certificate; may sign certificates" in text
+    assert "sha256:      " + ds.fingerprint(hashes.SHA256()).hex() in text
+    assert text.endswith("verdict: TRUSTED")
+
+
+def test_explain_trusts_a_certificate_that_is_itself_an_anchor() -> None:
+    anchor = _self_signed()
+    accepted, text = _explained(anchor, anchor)
+    assert accepted
+    assert "is itself a configured anchor: yes" in text
+
+
+def _expired_anchor_and_leaf() -> tuple[x509.Certificate, x509.Certificate]:
+    root_key = ec.generate_private_key(ec.SECP256R1())
+    root = _cert(root_key, "root", "root", root_key, ca=True, not_after=NOW - timedelta(hours=1))
+    return root, _cert(ec.generate_private_key(ec.SECP256R1()), "leaf", "root", root_key)
+
+
+def _anchor_without_key_cert_sign_and_leaf() -> tuple[x509.Certificate, x509.Certificate]:
+    ca_key = ec.generate_private_key(ec.SECP256R1())
+    ca = _cert(ca_key, "CA", "CA", ca_key, ca=True, key_usage=_key_usage(digital_signature=True))
+    return ca, _cert(ec.generate_private_key(ec.SECP256R1()), "DS", "CA", ca_key)
+
+
+def _anchor_and_leaf_without_key_usage() -> tuple[x509.Certificate, x509.Certificate]:
+    ca_key = ec.generate_private_key(ec.SECP256R1())
+    ca = _cert(ca_key, "CA", "CA", ca_key, ca=True)
+    ds = _cert(ec.generate_private_key(ec.SECP256R1()), "DS", "CA", ca_key, with_key_usage=False)
+    return ca, ds
+
+
+def _p384() -> tuple[x509.Certificate, x509.Certificate]:
+    key = ec.generate_private_key(ec.SECP384R1())
+    usage = _key_usage(digital_signature=True, key_cert_sign=True)
+    cert = _cert(key, "p384", "p384", key, ca=True, key_usage=usage)
+    return cert, cert
+
+
+def _unrelated() -> tuple[x509.Certificate, x509.Certificate]:
+    return _self_signed(), _self_signed("stranger")
+
+
+def _expired_self_anchor() -> tuple[x509.Certificate, x509.Certificate]:
+    expired = _self_signed(not_after=NOW - timedelta(days=1))
+    return expired, expired
+
+
+@pytest.mark.parametrize(
+    ("case", "line"),
+    [
+        (_unrelated, "did not sign it"),
+        (_expired_self_anchor, "NO, not valid today"),
+        (_anchor_and_leaf_without_key_usage, "keyUsage digitalSignature: NO"),
+        (_anchor_without_key_cert_sign_and_leaf, "keyCertSign NOT asserted"),
+        (_expired_anchor_and_leaf, "may sign certificates; NOT valid today"),
+        (_p384, "public key is P-256: NO"),
+    ],
+)
+def test_explain_names_the_failing_check_and_agrees_with_resolve(
+    case: Callable[[], tuple[x509.Certificate, x509.Certificate]], line: str
+) -> None:
+    anchor, cert = case()
+    accepted, text = _explained(anchor, cert)
+    assert not accepted and not _resolves(anchor, cert)
+    assert line in text
+    assert text.endswith("verdict: NOT TRUSTED")
+
+
+def test_read_certificate_reads_pem_der_and_base64_der(tmp_path: Path) -> None:
+    cert = _self_signed()
+    der = cert.public_bytes(Encoding.DER)
+    encoded = base64.b64encode(der).decode("ascii")
+    files = {
+        "c.pem": cert.public_bytes(Encoding.PEM),
+        "c.der": der,
+        "pasted.txt": "\n".join(encoded[i : i + 60] for i in range(0, len(encoded), 60)).encode(),
+    }
+    for name, data in files.items():
+        (tmp_path / name).write_bytes(data)
+        assert read_certificate(str(tmp_path / name)) == cert
+
+
+def test_read_certificate_refuses_a_missing_or_wrong_file(tmp_path: Path) -> None:
+    junk = tmp_path / "junk.txt"
+    junk.write_text("not a certificate")
+    with pytest.raises(ConfigError, match="cannot read"):
+        read_certificate(str(tmp_path / "missing.pem"))
+    with pytest.raises(ConfigError, match="base64-DER"):
+        read_certificate(str(junk))
 
 
 def test_expired_anchor_rejected() -> None:
