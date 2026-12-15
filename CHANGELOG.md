@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The `untrusted_issuer` debug log line now includes the refused certificate as `der_base64`.
+- Added `--check-cert CERT`, which reports check by check whether the configured trust sources accept a PEM, DER or base64-DER certificate, and exits without serving (0 trusted, 1 not trusted, 2 unreadable configuration or certificate).
+
 ## 0.6.0 - 2026-12-03
 
 - **BACKWARDS INCOMPATIBLE:** An `etsi_xml` list whose `NextUpdate` has passed is now refused when the service starts, where the `NextUpdate` was not read (#94).

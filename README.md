@@ -89,7 +89,8 @@ The verifier reads a TOML file with two tables, `[service]` and `[trust]`, passe
   An empty list sends no CORS headers.
 - `log_level` (default `info`) — the threshold below which log events are dropped, one of
   `debug`, `info`, `warning`, `error`. Debug output includes the subject, issuer, validity
-  dates, and SHA-256 fingerprint of the certificate a refused presentation supplied.
+  dates, and SHA-256 fingerprint of the certificate a refused presentation supplied, and the
+  whole certificate as `der_base64`.
 
 ### [trust]
 
@@ -120,6 +121,17 @@ The verifier reads a TOML file with two tables, `[service]` and `[trust]`, passe
 
 Every listed anchor is authorized to vouch for age credentials. Sources that resolve to
 zero anchors fail startup.
+
+`--check-cert CERT` loads the configured trust sources, reports whether they accept a
+certificate, and exits without serving: 0 trusted, 1 not trusted, 2 if the configuration
+or the certificate cannot be read. `CERT` is a PEM, DER or base64-DER file, such as the
+`der_base64` value of an `untrusted_issuer` log line saved to a file. Each check is printed:
+the certificate's validity, its keyUsage, its key type, and for each anchor whether it
+signed the certificate, may sign certificates and is valid today.
+
+```
+python -m zk_age_verifier --config config.toml --check-cert refused.txt
+```
 
 ### Environment variables
 
